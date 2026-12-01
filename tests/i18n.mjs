@@ -16,7 +16,7 @@ try{
   const page=await context.newPage(),errors=[],asked=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>localStorage.getItem('notas.prefs')||localStorage.setItem('notas.prefs',JSON.stringify({handwritingRecognitionOn:false,textRecognitionOn:false,backgroundRemovalOn:false,notaOn:true})));
-  await context.route(/\/nota\/chat$|api\.cerebras\.ai|oxionai\.com/,async route=>{
+  await context.route(/\/nota\/chat$|api\.cerebras\.ai/,async route=>{
    try{asked.push(JSON.parse(route.request().postData()||'{}'));}catch{}
    await route.fulfill({status:200,contentType:'text/event-stream',body:'data: '+JSON.stringify({choices:[{delta:{content:'4'}}]})+'\n\ndata: [DONE]\n\n'});
   });

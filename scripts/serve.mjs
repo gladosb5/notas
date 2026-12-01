@@ -1,18 +1,12 @@
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { textBudgetExceeded,notaBody, MAX_BODY, CLOUDFLARE_MODEL, ZENMUX_MODEL } from '../server/nota-body.mjs';
+import { textBudgetExceeded,notaBody, MAX_BODY } from '../server/nota-body.mjs';
 import { cspFor, ASSET_CSP } from '../server/csp.mjs';
 const root=path.resolve(import.meta.dirname,'..');
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.woff2':'font/woff2','.woff':'font/woff','.ttf':'font/ttf','.f32':'application/octet-stream','.mjs':'text/javascript; charset=utf-8','.wasm':'application/wasm','.onnx':'application/octet-stream','.md':'text/markdown; charset=utf-8'};
 export function startServer(port=4173){
-// "hey nota" replies come from a hosted model. The page posts here first
-// and the request is forwarded with the stream piped back. The key is
-// CEREBRAS_API_KEY in the environment, or the page's own when it sent one;
-// with neither the answer is 501 and the page falls back to calling the
-// provider directly. deploy/cloudflare/worker.js is the same forward as a
-// cloudflare worker. Cloudflare Qwen uses CLOUDFLARE_ACCOUNT_ID and
-// CLOUDFLARE_API_TOKEN, both kept on the server.
+// Forward Nota requests to Cerebras and stream the response back to the page.
 const NOTA_UPSTREAM='https://api.cerebras.ai/v1/chat/completions';
 async function notaProxy(req,res){
   // As the worker does: another website open in this browser may not spend
@@ -25,19 +19,15 @@ async function notaProxy(req,res){
   if(textBudgetExceeded(json)){res.writeHead(413,{'Content-Type':'text/plain','X-Notas-Error':'text-budget'});res.end('the question and notes are too long.');return;}
   const clean=notaBody(json);
   if(!clean){res.writeHead(400,{'Content-Type':'text/plain'});res.end('invalid request');return;}
-  const cloudflare=clean.model===CLOUDFLARE_MODEL,zenmux=clean.model===ZENMUX_MODEL;
-  const key=zenmux?process.env.ZENMUX_API_KEY:cloudflare?process.env.CLOUDFLARE_API_TOKEN:(process.env.CEREBRAS_API_KEY||(req.headers.authorization||'').replace(/^Bearer\s+/i,''));
-  if(zenmux&&!key){res.writeHead(503,{'Content-Type':'text/plain'});res.end('nota ZenMux fallback is not configured.');return;}
-  if(cloudflare&&(!key||!process.env.CLOUDFLARE_ACCOUNT_ID)){res.writeHead(503,{'Content-Type':'text/plain'});res.end('nota Cloudflare fallback is not configured.');return;}
+  const key=process.env.CEREBRAS_API_KEY||(req.headers.authorization||'').replace(/^Bearer\s+/i,'');
   if(!key){res.writeHead(501,{'Content-Type':'text/plain'});res.end('nota has no key here.');return;}
-  const target=zenmux?'https://zenmux.ai/api/v1/chat/completions':cloudflare?`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(process.env.CLOUDFLARE_ACCOUNT_ID)}/ai/v1/chat/completions`:NOTA_UPSTREAM;
   const body=JSON.stringify(clean),control=new AbortController();
   const cancel=()=>control.abort();
   res.once('close',cancel);
   try{
     let upstream;
     try{
-      upstream=await fetch(target,{method:'POST',body,signal:control.signal,
+      upstream=await fetch(NOTA_UPSTREAM,{method:'POST',body,signal:control.signal,
         headers:{'Content-Type':'application/json','Accept':req.headers.accept||'text/event-stream','Authorization':'Bearer '+key}});
     }catch(e){res.writeHead(502,{'Content-Type':'text/plain'});res.end('nota could not reach the model.');return;}
     res.writeHead(upstream.status,{'Content-Type':upstream.headers.get('content-type')||'text/event-stream','Cache-Control':'no-cache'});

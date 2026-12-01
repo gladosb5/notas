@@ -16,19 +16,12 @@ if(!N||!N.core)return;
 const C=N.core,S=C.S,M=C.M;
 const enabled=()=>S.settings.notaOn!==false;
 
-/* The forward at ./nota/chat is tried first on every host: the dev server
-   and the cloudflare worker both carry the key as CEREBRAS_API_KEY, so a
-   page served from either needs no key of its own. Cerebras also answers
-   browsers directly (CORS is open), so a plain static host, where the
-   forward is absent, falls back to calling it with the key below or the
-   one in localStorage. Cloudflare Qwen is a server-only fallback; GPT-OSS
-   on Cerebras is the final text-only attempt. */
+/* Use the app's Cerebras proxy first. Static hosts can call Cerebras
+   directly using a Cerebras key stored in the browser. */
 const CONFIG={
   url:'https://api.cerebras.ai/v1/chat/completions',
   model:'qwen-3.8-27b',
-  zenmuxModel:'deepseek/deepseek-v4.1-flash',
   textModel:'gpt-oss-120b',
-  fallbackModel:'@cf/qwen/qwen3.8-27b',
   visionWaitMs:12000,
   key:'csk-PASTE-YOUR-KEY-HERE',
   proxy:'./nota/chat',
@@ -44,7 +37,7 @@ function apiKey(){
   try{ const k=localStorage.getItem('notas.nota.key'); if(k)return k; }catch(e){}
   return CONFIG.key;
 }
-function hasKey(){ const k=apiKey(); return k.length>12&&!/PASTE/.test(k); }
+function hasKey(){ const k=apiKey(); return /^csk-/.test(k)&&k.length>12&&!/PASTE/.test(k); }
 
 /* A rate limit pauses requests briefly. The provider's error wording must
    not disable a notebook for the rest of the day. */
@@ -1445,13 +1438,11 @@ function debugRequest(body,pictures){
    placeholder. */
 async function post(tries,signal,pictured){
   let error=null;
-  // Cloudflare credentials stay on the server; never send its model or a Cerebras key to the wrong provider.
-  const proxyOnly=[CONFIG.fallbackModel,CONFIG.zenmuxModel].includes(tries[0]?.model);
-  for(const url of proxyOnly?[CONFIG.proxy]:[CONFIG.proxy,CONFIG.url]){
-    if(url===CONFIG.url&&!hasKey()){error=new Error('nota needs a key. add it in nota.js.');break;}
+  for(const url of [CONFIG.proxy,CONFIG.url]){
+    if(url===CONFIG.url&&!hasKey()){error=new Error('nota needs a Cerebras API key.');break;}
     let unreachable=false;
     const headers={'Content-Type':'application/json','Accept':'text/event-stream'};
-    if(url===CONFIG.url&&hasKey())headers.Authorization='Bearer '+apiKey();
+    if(url===CONFIG.url)headers.Authorization='Bearer '+apiKey();
     for(const payload of tries){
       let response;
       try{
@@ -1599,13 +1590,8 @@ async function streamTools(question,context,onDelta,signal,picture,model,{onGrab
     }
   }
 }
-/* Cerebras out of credit (402) or out of its day's tokens: its other model
-   would be refused the same way, so Cloudflare is the last attempt. */
-function providerSpent(error){ return error.status===402||!!error.overloaded&&!error.siteLimit; }
-async function stream(question,context,onDelta,signal,picture,typed=false,onFallback,tools=null){
-  const cerebras=m=>m===CONFIG.model||m===CONFIG.textModel;
-  let models=typed?[CONFIG.textModel,CONFIG.zenmuxModel,CONFIG.fallbackModel]
-    :[CONFIG.model,CONFIG.zenmuxModel,CONFIG.fallbackModel,CONFIG.textModel];
+async function stream(question,context,onDelta,signal,picture,onFallback,tools=null){
+  const models=picture?[CONFIG.model,CONFIG.textModel]:[CONFIG.textModel,CONFIG.model];
   for(let i=0;i<models.length;i++){
     if(signal.aborted)throw new DOMException('Question withdrawn','AbortError');
     const model=models[i],last=i===models.length-1,attempt=new AbortController();
@@ -1613,8 +1599,7 @@ async function stream(question,context,onDelta,signal,picture,typed=false,onFall
     signal.addEventListener('abort',cancel,{once:true});
     let received=false;
     const timer=last?null:setTimeout(()=>attempt.abort(),CONFIG.visionWaitMs);
-    /* any chunk, the model's thinking included, shows it is answering:
-       Cloudflare's Qwen thinks for longer than the wait before its words */
+    /* Reasoning streamed before the answer also counts as a response. */
     const alive=()=>clearTimeout(timer);
     try{
       const result=await streamAttempt(question,context,(piece,total)=>{
@@ -1623,9 +1608,9 @@ async function stream(question,context,onDelta,signal,picture,typed=false,onFall
       if(!result.trim())throw new Error('nota returned an empty answer.');
       return result;
     }catch(error){
-      // Never mix answers, replay tools, retry cancellation, or bypass site limits.
-      if(last||received||signal.aborted||error.siteLimit||error.toolsFailed)throw error;
-      if(cerebras(model)&&(providerSpent(error)||[401,403].includes(error.status)))models=[...models.slice(0,i+1),...models.slice(i+1).filter(m=>!cerebras(m))];
+      // Both models share the same credentials and provider allowance.
+      if(last||received||signal.aborted||error.siteLimit||error.toolsFailed||
+        error.overloaded||[401,402,403].includes(error.status))throw error;
     }finally{
       clearTimeout(timer);attempt.abort();signal.removeEventListener('abort',cancel);
     }
@@ -1806,7 +1791,7 @@ async function askText(question,context,onDelta,signal){
   busy++;
   try{
     let text='';
-    await stream(question,context,piece=>{text+=piece;onDelta(piece);},signal,null,true,()=>{});
+    await stream(question,context,piece=>{text+=piece;onDelta(piece);},signal,null);
     if(overloaded())setOverloaded(false);
     return text;
   }catch(e){
@@ -2173,9 +2158,7 @@ async function answer(question,where,writer,control,onWrite){
       let picture=null;try{picture=await pagePicture(where,drawings);}catch(e){console.warn('nota: no picture of the page',e);}
       if(noteEpoch!==epoch||writer.aborted||control.signal.aborted)throw new DOMException('Question withdrawn','AbortError');
       const grab=()=>{arm();C.status(GRAB_TEXT);say(GRAB_TEXT,true);};
-      /* a typed question with only words around it goes to the quick text
-         model; one with ink or a picture near it, to the model that sees them */
-      await stream(question,context,feed,control.signal,picture,!!where.lineId&&!picture,arm,sharedPage()?null:{onGrab:grab});
+      await stream(question,context,feed,control.signal,picture,arm,sharedPage()?null:{onGrab:grab});
     }
     if(!text.trim())throw Error('nota returned an empty answer. try again.');
     if(noteEpoch===epoch&&!writer.aborted){writer.finish();remember();complete=true;}

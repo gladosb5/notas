@@ -15,7 +15,7 @@ try{
  page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(()=>{localStorage.setItem('notas.tut','done');localStorage.setItem('notas.nota.key','csk-test-0123456789');});
  const reply=['Here they are:\n','| fruit | colour |\n','|---|---|\n','| apple | red |\n','| banana | yellow |\n','Both are sweet.'];
- await context.route(/\/nota\/chat$|api\.cerebras\.ai|oxionai\.com/,route=>route.fulfill({status:200,contentType:'text/event-stream',
+ await context.route(/\/nota\/chat$|api\.cerebras\.ai/,route=>route.fulfill({status:200,contentType:'text/event-stream',
   body:reply.map(p=>'data: '+JSON.stringify({choices:[{delta:{content:p}}]})+'\n\n').join('')+'data: [DONE]\n\n'}));
  await page.goto(`http://127.0.0.1:${server.address().port}/notas.html`);
  await page.waitForFunction(()=>window.N?.nota?.Writer&&document.getElementById('preparing').classList.contains('done'));

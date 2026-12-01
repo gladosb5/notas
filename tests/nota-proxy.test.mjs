@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {startServer} from '../scripts/serve.mjs';
-import {MODEL,CLOUDFLARE_MODEL,TEXT_MODEL,MAX_TOKENS,bodyTokens,notaBody} from '../server/nota-body.mjs';
+import {MODEL,TEXT_MODEL,MAX_TOKENS,bodyTokens,notaBody} from '../server/nota-body.mjs';
 const originalFetch=globalThis.fetch;
 const workerURL=new URL('../deploy/cloudflare/worker.js',import.meta.url);
 const source=(await readFile(workerURL,'utf8')).replace(/^export \{ NoteRoom \}.*$/m,'')
@@ -11,7 +11,8 @@ const {default:worker}=await import('data:text/javascript;base64,'+Buffer.from(s
 const jpeg='data:image/jpeg;base64,AAAA';
 const ask=model=>({model,stream:true,max_tokens:99999,reasoning_effort:'low',messages:[{role:'user',content:model===TEXT_MODEL?'question':[{type:'text',text:'question'},{type:'image_url',image_url:{url:jpeg}}]}],tools:[{}]});
 const sse='data: {"choices":[{"delta":{"content":"answer"}}]}\n\ndata: [DONE]\n\n';
-const settings={CEREBRAS_API_KEY:'test-cerebras',CLOUDFLARE_ACCOUNT_ID:'test-account',CLOUDFLARE_API_TOKEN:'test-cloudflare'};
+const settings={CEREBRAS_API_KEY:'test-cerebras'};
+const upstream='https://api.cerebras.ai/v1/chat/completions';
 
 test('F17/F75: chunked bodies are cancelled at the limit and rate checks precede body reads',async()=>{
   let cancelled=false,pulls=0,rooms=0;
@@ -39,53 +40,54 @@ test('Node proxy routes each model with the correct credentials, sanitizes bodie
  t.after(()=>{server.closeAllConnections();return new Promise(r=>server.close(r));});
  const calls=[];
  t.mock.method(globalThis,'fetch',async(url,options)=>{calls.push({url,options});return new Response(sse,{headers:{'Content-Type':'text/event-stream'}});});
- const request=body=>originalFetch(`http://127.0.0.1:${server.address().port}/nota/chat`,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer browser-cerebras'},body:JSON.stringify(body)});
- for(const model of [MODEL,CLOUDFLARE_MODEL,TEXT_MODEL]){
+ const request=(body,key='browser-cerebras')=>originalFetch(`http://127.0.0.1:${server.address().port}/nota/chat`,{method:'POST',headers:{'Content-Type':'application/json',...(key?{Authorization:'Bearer '+key}:{})},body:JSON.stringify(body)});
+ for(const model of [MODEL,TEXT_MODEL]){
   const response=await request(ask(model));assert.equal(response.status,200);assert.equal(await response.text(),sse);
   const {url,options}=calls.at(-1),body=JSON.parse(options.body);
-  assert.equal(url,model===CLOUDFLARE_MODEL?'https://api.cloudflare.com/client/v4/accounts/test-account/ai/v1/chat/completions':'https://api.cerebras.ai/v1/chat/completions');
-  assert.equal(options.headers.Authorization,'Bearer '+(model===CLOUDFLARE_MODEL?'test-cloudflare':'test-cerebras'));
+  assert.equal(url,upstream);
+  assert.equal(options.headers.Authorization,'Bearer test-cerebras');
   assert.equal(body.max_tokens,MAX_TOKENS);assert.equal(body.model,model);assert.equal(body.tools[0].function.name,'list_notes');
   if(model!==TEXT_MODEL)assert.equal(body.messages[0].content[1].image_url.url,jpeg);
  }
  const count=calls.length;
- delete process.env.CLOUDFLARE_API_TOKEN;
- let response=await request(ask(CLOUDFLARE_MODEL));assert.equal(response.status,503);await response.text();assert.equal(calls.length,count);
- response=await request(ask(TEXT_MODEL));assert.equal(response.status,200);await response.text();
  delete process.env.CEREBRAS_API_KEY;
- response=await request(ask(TEXT_MODEL));assert.equal(response.status,200);await response.text();assert.equal(calls.at(-1).options.headers.Authorization,'Bearer browser-cerebras');
- response=await request(ask('other'));assert.equal(response.status,400);await response.text();
+ let response=await request(ask(TEXT_MODEL),null);assert.equal(response.status,501);await response.text();
+ response=await request(ask('claude-opus-5.5'));assert.equal(response.status,400);await response.text();
+ assert.equal(calls.length,count);
+ response=await request(ask(TEXT_MODEL));assert.equal(response.status,200);await response.text();
+ assert.equal(calls.at(-1).url,upstream);
+ assert.equal(calls.at(-1).options.headers.Authorization,'Bearer browser-cerebras');
 });
 
-test('Worker routing protects the site token, reserves each provider attempt, and preserves upstream SSE/errors',async t=>{
+test('Worker routing protects the site token, reserves each model attempt, and preserves upstream SSE/errors',async t=>{
  const calls=[],reservations=[];
  const env={...settings,NOTA_LIMIT:{limit:async()=>({success:true})},ROOMS:{idFromName:x=>x,get:()=>({fetch:async r=>{reservations.push(await r.json());return new Response('ok');}})}};
  let status=200;
  t.mock.method(globalThis,'fetch',async(url,options)=>{calls.push({url,options});return new Response(status===200?sse:'provider unavailable',{status,headers:{'Content-Type':status===200?'text/event-stream':'text/plain'}});});
- const request=(model,origin='https://notas.test')=>worker.fetch(new Request('https://notas.test/nota/chat',{method:'POST',headers:{...(origin?{Origin:origin}:{}),'Content-Type':'application/json','Authorization':'Bearer browser-cerebras'},body:JSON.stringify(ask(model))}),env,{});
- for(const model of [MODEL,CLOUDFLARE_MODEL,TEXT_MODEL]){
+ const request=(model,origin='https://notas.test',key='browser-cerebras')=>worker.fetch(new Request('https://notas.test/nota/chat',{method:'POST',headers:{...(origin?{Origin:origin}:{}),'Content-Type':'application/json',...(key?{Authorization:'Bearer '+key}:{})},body:JSON.stringify(ask(model))}),env,{});
+ for(const model of [MODEL,TEXT_MODEL]){
   const response=await request(model);assert.equal(response.status,200);assert.equal(await response.text(),sse);
   const {url,options}=calls.at(-1),body=JSON.parse(options.body);
-  assert.equal(url.includes('api.cloudflare.com'),model===CLOUDFLARE_MODEL);
-  assert.equal(options.headers.Authorization,'Bearer '+(model===CLOUDFLARE_MODEL?'test-cloudflare':'test-cerebras'));
+  assert.equal(url,upstream);
+  assert.equal(options.headers.Authorization,'Bearer test-cerebras');
   assert.equal(reservations.at(-1).tokens,bodyTokens(notaBody(ask(model))));
   assert.equal(body.model,model);assert.equal(body.max_tokens,MAX_TOKENS);
  }
- assert.equal(reservations.length,3);
+ let response=await request(TEXT_MODEL,null);
+ assert.equal(response.status,200);await response.text();
+ assert.equal(calls.at(-1).options.headers.Authorization,'Bearer browser-cerebras');
+ assert.equal(reservations.length,2);
  const count=calls.length;
- assert.equal((await request(CLOUDFLARE_MODEL,'https://other.test')).status,403);
- assert.equal((await request(CLOUDFLARE_MODEL,null)).status,503);
- assert.equal((await request('other')).status,400);
+ assert.equal((await request(MODEL,'https://other.test')).status,403);
+ assert.equal((await request(MODEL,null,null)).status,501);
+ assert.equal((await request('@cf/qwen/qwen3.8-27b')).status,400);
  assert.equal(calls.length,count);
- delete env.CLOUDFLARE_ACCOUNT_ID;
- assert.equal((await request(CLOUDFLARE_MODEL)).status,503);assert.equal(calls.length,count);
- env.CLOUDFLARE_ACCOUNT_ID='test-account';
  env.NOTA_LIMIT.limit=async()=>({success:false});
- assert.equal((await request(CLOUDFLARE_MODEL)).status,429);assert.equal(calls.length,count);
+ assert.equal((await request(MODEL)).status,429);assert.equal(calls.length,count);
  env.NOTA_LIMIT.limit=async()=>({success:true});
  env.ROOMS.get=()=>({fetch:async()=>new Response('limit',{status:429})});
- assert.equal((await request(CLOUDFLARE_MODEL)).status,429);assert.equal(calls.length,count);
+ assert.equal((await request(MODEL)).status,429);assert.equal(calls.length,count);
  env.ROOMS.get=()=>({fetch:async()=>new Response('ok')});
  status=503;
- const response=await request(CLOUDFLARE_MODEL);assert.equal(response.status,503);assert.equal(await response.text(),'provider unavailable');
+ response=await request(MODEL);assert.equal(response.status,503);assert.equal(await response.text(),'provider unavailable');
 });

@@ -77,17 +77,6 @@ npx wrangler deploy --dry-run
 ```
 
 
-## Nota provider fallback
+## Nota model fallback
 
-Qwen requests try Cerebras `qwen-3.8-27b`, then Cloudflare Workers AI `@cf/qwen/qwen3.8-27b`, then Cerebras `gpt-oss-120b`. Cloudflare keeps the page image; the final GPT-OSS attempt sends text only. Each attempt but the last has 12 seconds to start streaming; the model's thinking counts, as Cloudflare's Qwen thinks for about that long before it writes. When Cerebras refuses for credit (402) or for its daily quota, the GPT-OSS attempt is skipped, so Cloudflare is the last attempt and has no such deadline. Cancellation, an answer already being written, started notebook tools, site rate/budget limits, and authentication failures stop retries.
-
-Configure these server settings alongside `CEREBRAS_API_KEY`:
-
-```sh
-npx wrangler secret put CLOUDFLARE_ACCOUNT_ID
-npx wrangler secret put CLOUDFLARE_API_TOKEN
-```
-
-Use your Cloudflare account ID and an API token with Workers AI access for that account. The token is used only by the backend at `https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions`; neither Cloudflare setting belongs in the frontend. Each attempt using site credentials reserves its maximum token allowance against the same daily budget.
-
-For Wrangler development, put the same names in the ignored `.dev.vars` file. For root `npm start`, set them in the terminal environment; the Node server does not load `.env` or `.dev.vars`. If Cloudflare settings are missing, its attempt reports unavailable and Nota proceeds to Cerebras GPT-OSS. A static host without a backend can use Cerebras with a browser key, but cannot use the Cloudflare fallback.
+Nota sends AI requests to Cerebras. Questions with a page image try `qwen-3.8-27b` first, then `gpt-oss-120b` with text only. Questions without an image, including PDF chat, try `gpt-oss-120b` first, then `qwen-3.8-27b`. The first model gets 12 seconds to start streaming, including reasoning. A refused key, a credit or quota error, a site limit, cancellation, a partial answer, or a started tool call ends the fallback sequence.

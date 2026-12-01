@@ -22,7 +22,7 @@ try{
   const page=await context.newPage(),errors=[];let requests=0;
   page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>localStorage.setItem('notas.prefs',JSON.stringify({handwritingRecognitionOn:false,textRecognitionOn:false,backgroundRemovalOn:false,notaOn:true})));
-  await context.route(/\/nota\/chat$|api\.cerebras\.ai|oxionai\.com/,route=>{requests++;return route.abort();});
+  await context.route(/\/nota\/chat$|api\.cerebras\.ai/,route=>{requests++;return route.abort();});
   await page.goto(base+'/notas.html');
   await page.waitForFunction(()=>window.N?.tutorial?.running&&document.querySelector('#preparing').classList.contains('done')&&document.querySelector('#intro .i-lang'));
 

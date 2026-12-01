@@ -15,7 +15,7 @@ try{
  const page=await context.newPage(),errors=[],calls=[];
  page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(()=>{localStorage.setItem('notas.tut','done');localStorage.setItem('notas.nota.key','csk-test-0123456789');});
- await context.route(/\/nota\/chat$|api\.cerebras\.ai|oxionai\.com/,route=>{
+ await context.route(/\/nota\/chat$|api\.cerebras\.ai/,route=>{
   calls.push(JSON.parse(route.request().postData()||'{}'));
   route.fulfill({status:200,contentType:'text/event-stream',body:'data: '+JSON.stringify({choices:[{delta:{content:'7 x 8 is 56.'}}]})+'\n\ndata: [DONE]\n\n'});
  });

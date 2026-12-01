@@ -2,7 +2,7 @@
 // words and up to two pictures of the page, and nothing a caller adds.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {notaBody,bodyTokens,MODEL,TEXT_MODEL,CLOUDFLARE_MODEL,MAX_TOKENS,IMAGE_TOKENS,MAX_BODY,TOOLS,TOOL_ROUNDS,TOOL_CALLS} from '../server/nota-body.mjs';
+import {notaBody,bodyTokens,MODEL,TEXT_MODEL,MAX_TOKENS,IMAGE_TOKENS,MAX_BODY,TOOLS,TOOL_ROUNDS,TOOL_CALLS} from '../server/nota-body.mjs';
 
 const jpeg='data:image/jpeg;base64,'+'A'.repeat(4000);
 const ask=(content,extra={})=>({model:MODEL,stream:true,max_tokens:1600,messages:[{role:'system',content:'you are nota'},{role:'user',content}],...extra});
@@ -11,7 +11,9 @@ test('only the supported vision and text models are allowed',()=>{
   assert.equal(MODEL,'qwen-3.8-27b');
   assert.ok(notaBody(ask('hello')));
   assert.equal(notaBody(ask('hello',{model:TEXT_MODEL})).model,'gpt-oss-120b');
-  assert.equal(notaBody(ask('hello',{model:'other-model'})),null);
+  for(const model of ['claude-opus-5.5','deepseek/deepseek-v4.1-flash','@cf/qwen/qwen3.8-27b','other-model']){
+    assert.equal(notaBody(ask('hello',{model})),null,model);
+  }
   assert.equal(notaBody(ask([{type:'image_url',image_url:{url:jpeg}}],{model:TEXT_MODEL})),null,'text model never accepts images');
   assert.equal(notaBody({...ask('hello'),stream:false}),null);
 });
@@ -91,17 +93,12 @@ test('what the calls bring back counts against the allowance',()=>{
 });
 
 
-test('Cloudflare Qwen accepts images and tools with only supported reasoning efforts',()=>{
-  const input=ask([{type:'text',text:'what is this?'},{type:'image_url',image_url:{url:jpeg}}],{model:CLOUDFLARE_MODEL,tools:[{}],reasoning_effort:'low',max_tokens:99999});
-  const body=notaBody(input);
-  assert.equal(body.model,'@cf/qwen/qwen3.8-27b');
-  assert.equal(body.messages[1].content[1].image_url.url,jpeg);
-  assert.deepEqual(body.tools,TOOLS);
-  assert.equal(body.max_tokens,MAX_TOKENS);
-  assert.equal(body.reasoning_effort,'low');
-  assert.equal(notaBody({...input,reasoning_effort:'xhigh'}).reasoning_effort,'xhigh');
-  assert.equal(notaBody({...input,reasoning_effort:'none'}).reasoning_effort,undefined);
-  assert.equal(notaBody({...input,reasoning_effort:'high'}).reasoning_effort,undefined);
-  assert.equal(notaBody({...input,model:'@cf/some/other-model'}),null);
-  assert.ok(notaBody({...convo(...round('cf_call')),model:CLOUDFLARE_MODEL}));
+test('both Cerebras models accept notebook tool results',()=>{
+  for(const model of [MODEL,TEXT_MODEL]){
+    const body=notaBody({...convo(...round('call_a')),model,reasoning_effort:'low'});
+    assert.equal(body.model,model);
+    assert.deepEqual(body.tools,TOOLS);
+    assert.equal(body.reasoning_effort,'low');
+    assert.equal(body.messages.at(-1).tool_call_id,'call_a');
+  }
 });
