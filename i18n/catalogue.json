@@ -1861,9 +1861,9 @@
    "zh": "你的笔记保存在这个浏览器中，无需账号。手写识别、计算和本地数学提示都在此设备上运行。"
   },
   {
-   "en": "asking nota sends your question, nearby note text, and any page image to cerebras. if qwen cannot answer, cloudflare workers ai is tried with the same context, then cerebras gpt-oss with text only.",
-   "ms": "bertanya kepada nota menghantar soalan kamu, teks nota berdekatan dan sebarang imej halaman kepada cerebras. jika qwen tidak dapat menjawab, cloudflare workers ai dicuba dengan konteks yang sama, kemudian cerebras gpt-oss dengan teks sahaja.",
-   "zh": "向nota提问会将你的问题、附近的笔记文字和页面图片发送至cerebras。如果qwen无法回答，会用相同内容尝试cloudflare workers ai，然后仅用文字尝试cerebras gpt-oss。"
+   "en": "asking nota sends your question, nearby note text, and any page image to DeepSeek. if the image is rejected, nota retries with text alone.",
+   "ms": "bertanya kepada nota menghantar soalan kamu, teks nota berdekatan dan sebarang imej halaman kepada DeepSeek. jika imej ditolak, nota mencuba semula dengan teks sahaja.",
+   "zh": "向 nota 提问时，你的问题、附近的笔记文字和页面图片会发送给 DeepSeek。如果图片被拒绝，nota 会仅使用文字重试。"
   },
   {
    "en": "sharing uploads the note to our cloudflare service and syncs it with anyone who has the link. your nickname is saved on this device and shown to collaborators. stopping sharing on this device does not delete their copies.",

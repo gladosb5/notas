@@ -25,7 +25,7 @@ try{
    };
   });
   let requests=0,releaseReply=null;
-  await context.route(/\/nota\/chat$|api\.cerebras\.ai/,async route=>{
+  await context.route(/\/nota\/chat$|api\.deepseek\.com/,async route=>{
    requests++;
    if(releaseReply)await new Promise(resolve=>{releaseReply=resolve;});
    await route.fulfill({status:200,contentType:'text/event-stream',body:'data: '+JSON.stringify({choices:[{delta:{content:'A test answer.'}}]})+'\n\ndata: [DONE]\n\n'}).catch(()=>{});

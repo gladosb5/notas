@@ -17,14 +17,14 @@ async function open(ua){
   const context=await browser.newContext({viewport:{width:1280,height:900},hasTouch:true,serviceWorkers:'block',...(ua?{userAgent:ua}:{})});
   const page=await context.newPage();
   page.on('pageerror',e=>{throw e;});
-  await context.route(/\/nota\/chat$|api\.cerebras\.ai/,async route=>{
+  await context.route(/\/nota\/chat$|api\.deepseek\.com/,async route=>{
     await new Promise(r=>setTimeout(r,400));
     route.fulfill({status:200,contentType:'text/event-stream',body:sse(REPLY)});
   });
   await page.goto(base+'/notas.html');
   await page.waitForFunction(()=>window.N?.ui?.importNoteFile);
   await page.waitForFunction(()=>document.getElementById('preparing').classList.contains('done'),null,{timeout:30000});
-  await page.evaluate(()=>{N.tutorial?.finish(false);localStorage.setItem('notas.nota.key','csk-test-0123456789');});
+  await page.evaluate(()=>{N.tutorial?.finish(false);localStorage.setItem('notas.nota.key','sk-test-0123456789');});
   return {context,page};
 }
 try{

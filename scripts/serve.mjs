@@ -1,13 +1,12 @@
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { textBudgetExceeded,notaBody, MAX_BODY } from '../server/nota-body.mjs';
+import { textBudgetExceeded,notaBody, MAX_BODY, UPSTREAM } from '../server/nota-body.mjs';
 import { cspFor, ASSET_CSP } from '../server/csp.mjs';
 const root=path.resolve(import.meta.dirname,'..');
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.woff2':'font/woff2','.woff':'font/woff','.ttf':'font/ttf','.f32':'application/octet-stream','.mjs':'text/javascript; charset=utf-8','.wasm':'application/wasm','.onnx':'application/octet-stream','.md':'text/markdown; charset=utf-8'};
 export function startServer(port=4173){
-// Forward Nota requests to Cerebras and stream the response back to the page.
-const NOTA_UPSTREAM='https://api.cerebras.ai/v1/chat/completions';
+// Forward Nota requests to DeepSeek and stream the response back to the page.
 async function notaProxy(req,res){
   // As the worker does: another website open in this browser may not spend
   // the key (a text/plain POST needs no preflight), and the body is bounded.
@@ -19,7 +18,7 @@ async function notaProxy(req,res){
   if(textBudgetExceeded(json)){res.writeHead(413,{'Content-Type':'text/plain','X-Notas-Error':'text-budget'});res.end('the question and notes are too long.');return;}
   const clean=notaBody(json);
   if(!clean){res.writeHead(400,{'Content-Type':'text/plain'});res.end('invalid request');return;}
-  const key=process.env.CEREBRAS_API_KEY||(req.headers.authorization||'').replace(/^Bearer\s+/i,'');
+  const key=process.env.DEEPSEEK_API_KEY||/^Bearer\s+(sk-[\w-]+)$/i.exec(req.headers.authorization||'')?.[1];
   if(!key){res.writeHead(501,{'Content-Type':'text/plain'});res.end('nota has no key here.');return;}
   const body=JSON.stringify(clean),control=new AbortController();
   const cancel=()=>control.abort();
@@ -27,7 +26,7 @@ async function notaProxy(req,res){
   try{
     let upstream;
     try{
-      upstream=await fetch(NOTA_UPSTREAM,{method:'POST',body,signal:control.signal,
+      upstream=await fetch(UPSTREAM,{method:'POST',body,signal:control.signal,
         headers:{'Content-Type':'application/json','Accept':req.headers.accept||'text/event-stream','Authorization':'Bearer '+key}});
     }catch(e){res.writeHead(502,{'Content-Type':'text/plain'});res.end('nota could not reach the model.');return;}
     res.writeHead(upstream.status,{'Content-Type':upstream.headers.get('content-type')||'text/event-stream','Cache-Control':'no-cache'});

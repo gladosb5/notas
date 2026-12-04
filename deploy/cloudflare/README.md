@@ -47,10 +47,10 @@ npm run test:collab
 Collaboration works without a provider key. To enable hosted Nota answers, run this from `deploy/cloudflare`:
 
 ```sh
-npx wrangler secret put CEREBRAS_API_KEY
+npx wrangler secret put DEEPSEEK_API_KEY
 ```
 
-For local Wrangler development, create an ignored `.dev.vars` file in this directory with `CEREBRAS_API_KEY=your-own-key`.
+For local Wrangler development, create an ignored `.dev.vars` file in this directory with `DEEPSEEK_API_KEY=your-own-key`.
 
 See [AI setup](../../docs/ai.md). Never commit a real key. The AI endpoint is public on your deployment; per-address limits and a daily budget bound its use. Origin checks are not user authentication. Adjust `NOTA_DAILY_REQUESTS` and `NOTA_DAILY_TOKENS` for your budget.
 
@@ -77,6 +77,6 @@ npx wrangler deploy --dry-run
 ```
 
 
-## Nota model fallback
+## Nota model
 
-Nota sends AI requests to Cerebras. Questions with a page image try `qwen-3.8-27b` first, then `gpt-oss-120b` with text only. Questions without an image, including PDF chat, try `gpt-oss-120b` first, then `qwen-3.8-27b`. The first model gets 12 seconds to start streaming, including reasoning. A refused key, a credit or quota error, a site limit, cancellation, a partial answer, or a started tool call ends the fallback sequence.
+Nota uses DeepSeek V4.1 Flash (`deepseek-flash`) with thinking disabled for text, PDF chat, and questions with page images. It retries with text alone if an image request is rejected.

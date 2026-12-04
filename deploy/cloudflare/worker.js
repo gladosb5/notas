@@ -2,8 +2,7 @@
 // assets and never reach this script; only what assets cannot serve arrives
 // here: the room's websocket and the "hey nota" forward.
 export { NoteRoom } from './room.js';
-import { textBudgetExceeded,notaBody, bodyTokens, MAX_BODY } from '../../server/nota-body.mjs';
-const UPSTREAM='https://api.cerebras.ai/v1/chat/completions';
+import { textBudgetExceeded,notaBody, bodyTokens, MAX_BODY, UPSTREAM } from '../../server/nota-body.mjs';
 // /collab/<note id>: the websocket of the note's room. Ids are what the page
 // makes with uid(): lowercase base 36.
 const ROOM=/^\/collab\/([a-z0-9]{8,40})(\/(?:close|nota|open))?$/;
@@ -81,13 +80,13 @@ export default {
       if(textBudgetExceeded(json))return new Response('the question and notes are too long.',{status:413,headers:{'Content-Type':'text/plain','X-Notas-Error':'text-budget'}});
       const clean=notaBody(json);
       if(!clean)return new Response('invalid request',{status:400,headers:{'Content-Type':'text/plain'}});
-      const own=(request.headers.get('authorization')||'').replace(/^Bearer\s+/i,'');
-      const siteKey=origin===url.origin&&!!env.CEREBRAS_API_KEY;
-      const key=siteKey?env.CEREBRAS_API_KEY:own;
+      const own=/^Bearer\s+(sk-[\w-]+)$/i.exec(request.headers.get('authorization')||'')?.[1];
+      const siteKey=origin===url.origin&&!!env.DEEPSEEK_API_KEY;
+      const key=siteKey?env.DEEPSEEK_API_KEY:own;
       if(!key)return new Response('nota has no key here.',{status:501,headers:{'Content-Type':'text/plain'}});
       const body=JSON.stringify(clean);
       if(siteKey){
-        // Each model attempt reserves its maximum spend in the same site budget.
+        // Each request reserves its maximum spend in the same site budget.
         const tokens=bodyTokens(clean);
         let budget;
         try{budget=await env.ROOMS.get(env.ROOMS.idFromName('site-budget')).fetch(new Request(new URL('/site-budget',url),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tokens})}));}

@@ -19,7 +19,7 @@ const said=c=>typeof c==='string'?c:c.filter(p=>p.type==='text').map(p=>p.text).
 const sse=(text)=>text.split(/(?<= )/).map(piece=>`data: ${JSON.stringify({choices:[{delta:{content:piece}}]})}\n\n`).join('')+'data: [DONE]\n\n';
 await context.route(/recognizer\.onnx/,route=>route.fulfill({status:200,contentType:'application/octet-stream',body:Buffer.alloc(3*1048576)}));
 let holdMs=900;
-await context.route(/\/nota\/chat$|api\.cerebras\.ai/,async route=>{
+await context.route(/\/nota\/chat$|api\.deepseek\.com/,async route=>{
   const body=JSON.parse(route.request().postData()||'{}');
   calls.push({auth:route.request().headers()['authorization'],body});
   await new Promise(r=>setTimeout(r,holdMs));
@@ -29,7 +29,7 @@ try{
   await page.goto(base+'/notas.html');
   await page.waitForFunction(()=>window.N?.ui?.importNoteFile);
   await page.waitForFunction(()=>document.getElementById('preparing').classList.contains('done'),null,{timeout:30000});
-  await page.evaluate(()=>{N.tutorial?.finish(false);localStorage.setItem('notas.nota.key','csk-test-0123456789');});
+  await page.evaluate(()=>{N.tutorial?.finish(false);localStorage.setItem('notas.nota.key','sk-test-0123456789');});
 
   // the call is recognised leniently, and only at the start of a line
   const parsed=await page.evaluate(()=>[
@@ -80,7 +80,7 @@ try{
   await page.waitForFunction(()=>!N.core.S.lines.some(l=>l.wait),null,{timeout:5000});
   assert.equal(calls.length,1,'one request for one question');
   assert.equal(calls[0].auth,undefined,'the private key is never sent to the proxy');
-  assert.equal(calls[0].body.model,'gpt-oss-120b','a typed question with only words around it goes to the quick text model');
+  assert.equal(calls[0].body.model,'deepseek-flash','a typed question with only words around it uses DeepSeek Flash');
   assert.equal(typeof calls[0].body.messages[1].content,'string','a page with no ink or pictures sends words alone');
   assert.match(said(calls[0].body.messages[1].content),/12 x 12 = 144/,'the page is the context');
   assert.match(said(calls[0].body.messages[1].content),/Question: what is the square root of this\?/,'the question is sent without the call');

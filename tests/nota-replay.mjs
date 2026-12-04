@@ -19,7 +19,7 @@ await context.route('**/collab.js',route=>route.fulfill({contentType:'text/javas
 let mode='ok',release;
 const REPLY='Four is the answer. Here is the explanation, written on the page once and kept there for later. This response is long enough to appear while streaming, before the connection is interrupted in the partial-reply regression.';
 const event=content=>'data: '+JSON.stringify({choices:[{delta:{content}}]})+'\n\n';
-await context.route(/\/nota\/chat$|api\.cerebras\.ai/,async route=>{
+await context.route(/\/nota\/chat$|api\.deepseek\.com/,async route=>{
   calls.push(route.request().postDataJSON());
   if(mode==='held')await new Promise(r=>release=r);
   await route.fulfill({contentType:'text/event-stream',body:mode==='empty'?'data: {"error":{"message":"no reply"}}\n\n':event(mode==='one-word'?'Yes':REPLY)+(mode==='partial'?'data: {"error":{"message":"connection interrupted"}}\n\n':'data: [DONE]\n\n')});

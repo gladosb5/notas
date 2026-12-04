@@ -60,6 +60,7 @@ try{
  assert.equal(got.grabs,2,'each round of calls is told');
  assert.equal(calls.length,3);
  assert.ok(calls.every(c=>c.tools&&c.tools.length===2),'the tools go with every round');
+ assert.ok(calls.every(c=>c.model==='deepseek-flash'&&c.reasoning_effort==='none'),'all tool rounds use DeepSeek Flash without thinking');
  assert.match(calls[0].messages[0].content,/list_notes/);
  const listed=JSON.parse(calls[1].messages.at(-1).content);
  assert.equal(calls[1].messages.at(-1).role,'tool');assert.equal(calls[1].messages.at(-1).tool_call_id,'call_a');
@@ -110,16 +111,9 @@ try{
  script=[{deltas:toolCall('e1','list_notes','{}')},{deltas:[{content:'  '}]}];
  got=await ask();assert.ok(got.failed,'nothing answered after the calls: '+got.error);
  /* a refused request is an ordinary error, not a failure of the tools */
- script=Array.from({length:4},()=>({status:400}));calls.length=0;
+ script=[{status:400}];calls.length=0;
  got=await ask();assert.ok(!got.failed&&got.error==='refused','a refused request: '+got.error);
- assert.deepEqual(calls.map(c=>c.model),['gpt-oss-120b','gpt-oss-120b','qwen-3.8-27b','qwen-3.8-27b']);
-
- /* Qwen carries the notebook tool conversation after GPT-OSS fails. */
- script=[{status:503},{deltas:toolCall('fallback1','read_note','{"id":"bio1"}')},{deltas:words('Plants make food in the chloroplasts.')}];calls.length=0;
- got=await ask();assert.equal(got.text,'Plants make food in the chloroplasts.');assert.equal(got.grabs,1);
- assert.deepEqual(calls.map(c=>c.model),['gpt-oss-120b','qwen-3.8-27b','qwen-3.8-27b']);
- assert.equal(calls[2].messages.at(-1).tool_call_id,'fallback1');
- assert.match(calls[2].messages.at(-1).content,/chloroplasts/);
+ assert.equal(calls.length,1,'a rejected text request is sent once');
 
  /* through the page: the receipt says notes are being fetched while the
     paper plays, and never shows a raw call */
@@ -130,7 +124,7 @@ try{
   const r=document.getElementById('nota-receipt');
   new MutationObserver(()=>window.__receipt((r.querySelector('.nota-think')?.hidden?'':'[playing] ')+r.textContent)).observe(r,{subtree:true,childList:true,characterData:true,attributes:true});
   const toast=N.core.toast;N.core.toast=(t,...rest)=>{window.__toast(String(t));return toast(t,...rest);};
-  N.tutorial?.finish?.(false);localStorage.setItem('notas.nota.key','csk-test-0123456789');
+  N.tutorial?.finish?.(false);localStorage.setItem('notas.nota.key','sk-test-0123456789');
  });
  const typed=(id,y,text)=>page.evaluate(({id,y,text})=>{const ln={id,x:0,y,text};N.core.S.lines.push(ln);N.nota.onTyped(ln);},{id,y,text});
  calls.length=0;

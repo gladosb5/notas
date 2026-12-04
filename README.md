@@ -30,7 +30,7 @@ Keep the same address and browser profile to return to your notes. Export import
 | Optional feature | Setup |
 | --- | --- |
 | Live collaboration | Deploy the included [Cloudflare backend](deploy/cloudflare/README.md). |
-| “hey nota” AI answers | Configure your own Cerebras key using the [AI setup guide](docs/ai.md). |
+| “hey nota” AI answers | Configure your own DeepSeek key using the [AI setup guide](docs/ai.md). |
 
 Neither is required to use the local notebook. The public source does not provide a shared AI key or use the author's production collaboration server.
 

@@ -16,28 +16,20 @@ if(!N||!N.core)return;
 const C=N.core,S=C.S,M=C.M;
 const enabled=()=>S.settings.notaOn!==false;
 
-/* Use the app's Cerebras proxy first. Static hosts can call Cerebras
-   directly using a Cerebras key stored in the browser. */
+/* Use the app's DeepSeek proxy first. Static hosts can call DeepSeek
+   directly using a DeepSeek key stored in the browser. */
 const CONFIG={
-  url:'https://api.cerebras.ai/v1/chat/completions',
-  model:'qwen-3.8-27b',
-  textModel:'gpt-oss-120b',
-  visionWaitMs:12000,
-  key:'csk-PASTE-YOUR-KEY-HERE',
+  url:'https://api.deepseek.com/chat/completions',
+  model:'deepseek-flash',
+  key:'',
   proxy:'./nota/chat',
-  /* the model's thinking counts against this, so it is well over the
-     few dozen words of an answer */
   maxTokens:1600,
-  timeoutMs:45000,
-  /* the model thinks before it writes; low keeps the pause short, and the
-     thinking never reaches the page, only the answer does */
-  extras:{reasoning_effort:'low'}
+  timeoutMs:45000
 };
 function apiKey(){
   try{ const k=localStorage.getItem('notas.nota.key'); if(k)return k; }catch(e){}
   return CONFIG.key;
 }
-function hasKey(){ const k=apiKey(); return /^csk-/.test(k)&&k.length>12&&!/PASTE/.test(k); }
 
 /* A rate limit pauses requests briefly. The provider's error wording must
    not disable a notebook for the rest of the day. */
@@ -68,8 +60,7 @@ function paintOverloaded(){
 /* An answer refused because an allowance is spent, told apart from a
    refusal that clears in a minute (the worker's own per-address limit, or
    the model's per-minute one): Cloudflare's page for a worker over its day
-   is error 1027; the worker marks a spent allowance of its own as quota;
-   Cerebras names the day in its message. */
+   is error 1027; the worker marks a spent allowance of its own as quota. */
 function spentAllowance(status,text){
   if(status===500&&/error(?:\s+code)?\s*:?\s*1027\b/i.test(text))return true;
   if(status!==429)return false;
@@ -1432,18 +1423,18 @@ function debugRequest(body,pictures){
    The proxy is tried first and the provider when it is unreachable or
    absent (a plain file server has no such route, and a proxy without a
    key answers 501); an answer with a status, such as a refused key, is
-   final. Each payload in `tries` is the one before it made plainer, tried
-   on a 400 (or a 413, when pictures are why). The page's own key travels
-   only when it has one, so the proxy's key is never overridden by the
-   placeholder. */
-async function post(tries,signal,pictured){
+   final. If the image request gets a 400 or 413, try the text alone.
+   The browser key is sent only to DeepSeek. */
+async function post(tries,signal,onFallback){
+  const key=apiKey();
   let error=null;
   for(const url of [CONFIG.proxy,CONFIG.url]){
-    if(url===CONFIG.url&&!hasKey()){error=new Error('nota needs a Cerebras API key.');break;}
+    if(url===CONFIG.url&&!/^sk-[\w-]{10,}$/.test(key)){error=new Error('nota needs a DeepSeek API key.');break;}
     let unreachable=false;
     const headers={'Content-Type':'application/json','Accept':'text/event-stream'};
-    if(url===CONFIG.url)headers.Authorization='Bearer '+apiKey();
+    if(url===CONFIG.url)headers.Authorization='Bearer '+key;
     for(const payload of tries){
+      if(payload!==tries[0])onFallback?.();
       let response;
       try{
         response=await fetch(url,{method:'POST',signal,headers,body:JSON.stringify(payload)});
@@ -1455,21 +1446,20 @@ async function post(tries,signal,pictured){
          is, rather than guessed from the status */
       let said='',whole='';
       try{ whole=await response.text(); }catch(e){}
-      if(spentAllowance(response.status,whole)){ error=Object.assign(new Error(LOAD_TEXT),{overloaded:true,siteLimit:/"quota"\s*:\s*true|1027/i.test(whole)}); break; }
+      if(spentAllowance(response.status,whole)){ error=Object.assign(new Error(LOAD_TEXT),{overloaded:true}); break; }
       if(/^text\/plain/i.test(response.headers.get('content-type')||''))said=whole.trim().slice(0,140);
-      error=new Error(said||(response.status===401||response.status===403?'nota\'s key was refused.':'nota could not answer ('+response.status+').'));
+      error=new Error(said||(response.status===401||response.status===403?'nota\'s key was refused.':response.status===402?'nota\'s DeepSeek account is out of credit.':'nota could not answer ('+response.status+').'));
       error.status=response.status;
       error.textBudget=response.headers.get('X-Notas-Error')==='text-budget';
       if(error.textBudget)break;
-      error.siteLimit=/nota is busy|daily allowance|check its allowance/i.test(whole);
-      if(response.status!==400&&!(response.status===413&&pictured))break;
+      if(response.status!==400&&response.status!==413)break;
     }
     if(!unreachable||error?.overloaded)break;
   }
   throw error||new Error('nota could not reach the model.');
 }
 /* the answer's stream: each delta the model sends, until it is done */
-async function readSSE(response,onDelta,onAlive){
+async function readSSE(response,onDelta){
   const reader=response.body.getReader(),decoder=new TextDecoder();
   let buffer='',terminal=false;
   try{
@@ -1483,7 +1473,6 @@ async function readSSE(response,onDelta,onAlive){
         const data=line.slice(5).trim();
         if(data==='[DONE]'){await reader.cancel();return;}
         let json;try{json=JSON.parse(data);}catch(e){continue;}
-        onAlive?.();
         if(json.error)throw Object.assign(new Error('nota model stream failed.'),{status:502});
         const reason=json.choices?.[0]?.finish_reason;
         if(reason==='length'||reason==='content_filter')throw Object.assign(new Error('nota reply was interrupted. ask again to retry.'),{interrupted:true});
@@ -1514,23 +1503,21 @@ function fitConversation(messages){
   }
   if(conversationChars(messages)>64000)throw Object.assign(new Error('the question and notes are too long. ask a shorter question.'),{textBudget:true});
 }
-async function streamTools(question,context,onDelta,signal,picture,model,{onGrab}={},onAlive){
+async function streamTools(question,context,onDelta,signal,picture,onFallback,{onGrab}){
   const text=ask(context,question,'');
   const pictures=picture?[{...picture,what:'the page'}]:[];
   const messages=[{role:'system',content:system()+'\n'+TOOL_SYSTEM},{role:'user',content:pictures.length?[{type:'text',text},{type:'image_url',image_url:{url:picture.url}}]:text}];
   const budget={left:TOOL_CHARS};
-  let total='',errors=0,extras=true;
+  let total='',errors=0;
   for(let round=0;;round++){
     const last=round>=TOOL_ROUNDS;
     fitConversation(messages);
-    const plain={model,stream:true,max_tokens:CONFIG.maxTokens,temperature:0.3,messages,tools:NOTE_TOOLS,tool_choice:last?'none':'auto'};
-    const body=extras?{...plain,...CONFIG.extras}:plain;
-    debugRequest(body,pictures);
+    const body={model:CONFIG.model,stream:true,max_tokens:CONFIG.maxTokens,temperature:0.3,reasoning_effort:'none',messages,tools:NOTE_TOOLS,tool_choice:last?'none':'auto'};
+    const pictured=typeof messages[1].content!=='string';
+    debugRequest(body,pictured?pictures:[]);
     /* the page's picture refused: the question goes as words, from then on */
-    const words={...plain,messages:[messages[0],{role:'user',content:text},...messages.slice(2)]};
-    const tries=[...(extras?[body]:[]),plain,...(typeof messages[1].content==='string'?[]:[words])];
-    const sent=await post(tries,signal,pictures.length>0);
-    if(sent.payload!==body)extras=false;
+    const words={...body,messages:[messages[0],{role:'user',content:text},...messages.slice(2)]};
+    const sent=await post(pictured?[body,words]:[body],signal,onFallback);
     if(sent.payload===words)messages[1]={role:'user',content:text};
     const calls=[];let said='',held='',live=false;
     await readSSE(sent.response,delta=>{
@@ -1553,13 +1540,16 @@ async function streamTools(question,context,onDelta,signal,picture,model,{onGrab
       const lead=held.trimStart();
       if(!lead||calls.length||lead.startsWith(TOOL_TAG)||TOOL_TAG.startsWith(lead)||!last&&held.length<TOOL_HOLD)return;
       live=true;total+=held;onDelta(held,total);held='';
-    },onAlive);
+    });
     const asked=calls.filter(c=>c&&(c.name||c.args));
     const textual=!asked.length&&!live&&held.trimStart().startsWith(TOOL_TAG);
     let found=(textual?textCalls(held):asked).slice(0,TOOL_CALLS);
     if(!found.length){
       if(held.trim()){total+=held;onDelta(held,total);}
-      if(!total.trim()&&round)throw toolsFailed('nothing was answered after them');
+      if(!total.trim()){
+        if(round)throw toolsFailed('nothing was answered after them');
+        throw new Error('nota returned an empty answer.');
+      }
       return total;
     }
     if(last)throw toolsFailed('it kept asking for notes');
@@ -1591,52 +1581,25 @@ async function streamTools(question,context,onDelta,signal,picture,model,{onGrab
   }
 }
 async function stream(question,context,onDelta,signal,picture,onFallback,tools=null){
-  const models=picture?[CONFIG.model,CONFIG.textModel]:[CONFIG.textModel,CONFIG.model];
-  for(let i=0;i<models.length;i++){
-    if(signal.aborted)throw new DOMException('Question withdrawn','AbortError');
-    const model=models[i],last=i===models.length-1,attempt=new AbortController();
-    const cancel=()=>attempt.abort(signal.reason);
-    signal.addEventListener('abort',cancel,{once:true});
-    let received=false;
-    const timer=last?null:setTimeout(()=>attempt.abort(),CONFIG.visionWaitMs);
-    /* Reasoning streamed before the answer also counts as a response. */
-    const alive=()=>clearTimeout(timer);
-    try{
-      const result=await streamAttempt(question,context,(piece,total)=>{
-        received=true;clearTimeout(timer);onDelta(piece,total);
-      },attempt.signal,model===CONFIG.textModel?null:picture,model,tools&&{...tools,onGrab(){received=true;clearTimeout(timer);tools.onGrab?.();}},alive);
-      if(!result.trim())throw new Error('nota returned an empty answer.');
-      return result;
-    }catch(error){
-      // Both models share the same credentials and provider allowance.
-      if(last||received||signal.aborted||error.siteLimit||error.toolsFailed||
-        error.overloaded||[401,402,403].includes(error.status))throw error;
-    }finally{
-      clearTimeout(timer);attempt.abort();signal.removeEventListener('abort',cancel);
-    }
-    onFallback?.();
-  }
-}
-async function streamAttempt(question,context,onDelta,signal,picture,model,tools=null,onAlive){
-  if(tools)return streamTools(question,context,onDelta,signal,picture,model,tools,onAlive);
+  if(signal.aborted)throw new DOMException('Question withdrawn','AbortError');
+  if(tools)return streamTools(question,context,onDelta,signal,picture,onFallback,tools);
   const text=ask(context,question,'');
   const pictures=picture?[{...picture,what:'the page'}]:[];
   const body={
-    model,stream:true,max_tokens:CONFIG.maxTokens,temperature:0.3,
-    messages:[{role:'system',content:system()},{role:'user',content:pictures.length?[{type:'text',text},...pictures.map(p=>({type:'image_url',image_url:{url:p.url}}))]:text}],
-    ...CONFIG.extras
+    model:CONFIG.model,stream:true,max_tokens:CONFIG.maxTokens,temperature:0.3,reasoning_effort:'none',
+    messages:[{role:'system',content:system()},{role:'user',content:pictures.length?[{type:'text',text},...pictures.map(p=>({type:'image_url',image_url:{url:p.url}}))]:text}]
   };
   debugRequest(body,pictures);
-  const plain={...body};for(const k of Object.keys(CONFIG.extras||{}))delete plain[k];
   /* a picture the provider or the forward will not take: the question goes
      again without it, as words only */
-  const words={...plain,messages:[body.messages[0],{role:'user',content:text}]};
-  const {response}=await post(pictures.length?[body,plain,words]:[body,plain],signal,pictures.length>0);
+  const words={...body,messages:[body.messages[0],{role:'user',content:text}]};
+  const {response}=await post(pictures.length?[body,words]:[body],signal,onFallback);
   let total='';
   await readSSE(response,delta=>{
     const piece=typeof delta.content==='string'?delta.content:'';
     if(piece){total+=piece;onDelta(piece,total);}
-  },onAlive);
+  });
+  if(!total.trim())throw new Error('nota returned an empty answer.');
   return total;
 }
 

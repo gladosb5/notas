@@ -56,7 +56,7 @@ try{
 
   const context=await browser.newContext({viewport:{width:1440,height:900},serviceWorkers:'block'});
   const page=await context.newPage(),calls=[];
-  await context.route(/\/nota\/chat$|api\.cerebras\.ai/,async route=>{
+  await context.route(/\/nota\/chat$|api\.deepseek\.com/,async route=>{
     calls.push(JSON.parse(route.request().postData()));
     await route.fulfill({status:200,contentType:'text/event-stream',body:'data: '+JSON.stringify({choices:[{delta:{content:'This follows from the earlier explanation.'}}]})+'\n\ndata: [DONE]\n\n'});
   });

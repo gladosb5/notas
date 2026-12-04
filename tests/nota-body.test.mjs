@@ -2,26 +2,25 @@
 // words and up to two pictures of the page, and nothing a caller adds.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {notaBody,bodyTokens,MODEL,TEXT_MODEL,MAX_TOKENS,IMAGE_TOKENS,MAX_BODY,TOOLS,TOOL_ROUNDS,TOOL_CALLS} from '../server/nota-body.mjs';
+import {notaBody,bodyTokens,MODEL,MAX_TOKENS,IMAGE_TOKENS,MAX_BODY,TOOLS,TOOL_ROUNDS,TOOL_CALLS} from '../server/nota-body.mjs';
 
 const jpeg='data:image/jpeg;base64,'+'A'.repeat(4000);
 const ask=(content,extra={})=>({model:MODEL,stream:true,max_tokens:1600,messages:[{role:'system',content:'you are nota'},{role:'user',content}],...extra});
 
-test('only the supported vision and text models are allowed',()=>{
-  assert.equal(MODEL,'qwen-3.8-27b');
+test('only DeepSeek Flash is sent upstream, including for cached clients',()=>{
+  assert.equal(MODEL,'deepseek-flash');
   assert.ok(notaBody(ask('hello')));
-  assert.equal(notaBody(ask('hello',{model:TEXT_MODEL})).model,'gpt-oss-120b');
+  for(const model of ['qwen-3.8-27b','gpt-oss-120b']) assert.equal(notaBody(ask('hello',{model})).model,MODEL);
   for(const model of ['claude-opus-5.5','deepseek/deepseek-v4.1-flash','@cf/qwen/qwen3.8-27b','other-model']){
     assert.equal(notaBody(ask('hello',{model})),null,model);
   }
-  assert.equal(notaBody(ask([{type:'image_url',image_url:{url:jpeg}}],{model:TEXT_MODEL})),null,'text model never accepts images');
   assert.equal(notaBody({...ask('hello'),stream:false}),null);
 });
 
 test('a question in words and a picture of the page goes through as it was sent',()=>{
   const body=notaBody(ask([{type:'text',text:'Question: what is this?'},{type:'image_url',image_url:{url:jpeg,detail:'high'}}],{reasoning_effort:'low',temperature:.3,tools:[{}],n:4}));
-  assert.deepEqual(body.messages[1].content,[{type:'text',text:'Question: what is this?'},{type:'image_url',image_url:{url:jpeg}}],'only the parts nota sends, and no detail setting the provider refuses');
-  assert.equal(body.reasoning_effort,'low');
+  assert.deepEqual(body.messages[1].content,[{type:'text',text:'Question: what is this?'},{type:'image_url',image_url:{url:jpeg}}],'only the parts nota sends, and only the image settings Nota uses');
+  assert.equal(body.reasoning_effort,'none');
   assert.deepEqual(body.tools,TOOLS,'the tools sent are always the ones nota has');assert.equal(body.n,undefined);
   assert.ok(notaBody(ask([{type:'image_url',image_url:{url:'data:image/png;base64,iVBORw0KGgo='}}])),'a PNG is taken too');
 });
@@ -40,11 +39,12 @@ test('pictures the provider would refuse, or that could carry anything else, are
   assert.ok(MAX_BODY>2*1500*1024,'the forward lets two pictures through');
 });
 
-test('the answer is long enough for the thinking before it, and no longer',()=>{
+test('output is capped and thinking stays disabled',()=>{
   assert.equal(notaBody(ask('q',{max_tokens:100000})).max_tokens,MAX_TOKENS);
   assert.ok(MAX_TOKENS>=1600);
   assert.equal(notaBody(ask('q',{reasoning_effort:'none'})).reasoning_effort,'none','thinking can be turned off');
-  assert.equal(notaBody(ask('q',{reasoning_effort:'max'})).reasoning_effort,undefined);
+  assert.equal(notaBody(ask('q',{reasoning_effort:'max',thinking:{type:'enabled'}})).reasoning_effort,'none');
+  assert.equal(notaBody(ask('q',{thinking:{type:'enabled'}})).thinking,undefined);
 });
 
 test('a picture counts against the daily allowance',()=>{
@@ -93,12 +93,10 @@ test('what the calls bring back counts against the allowance',()=>{
 });
 
 
-test('both Cerebras models accept notebook tool results',()=>{
-  for(const model of [MODEL,TEXT_MODEL]){
-    const body=notaBody({...convo(...round('call_a')),model,reasoning_effort:'low'});
-    assert.equal(body.model,model);
-    assert.deepEqual(body.tools,TOOLS);
-    assert.equal(body.reasoning_effort,'low');
-    assert.equal(body.messages.at(-1).tool_call_id,'call_a');
-  }
+test('DeepSeek receives notebook tool results without thinking history',()=>{
+  const body=notaBody({...convo(...round('call_a')),reasoning_effort:'low'});
+  assert.equal(body.model,MODEL);
+  assert.deepEqual(body.tools,TOOLS);
+  assert.equal(body.reasoning_effort,'none');
+  assert.equal(body.messages.at(-1).tool_call_id,'call_a');
 });

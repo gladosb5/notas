@@ -21,7 +21,7 @@ export function cspFor(html,frameAncestors="'none'"){
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    "connect-src 'self' https://api.cerebras.ai",
+    "connect-src 'self' https://api.deepseek.com",
     "media-src 'self' data: blob:",
     "object-src 'none'",
     "base-uri 'none'",

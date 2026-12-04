@@ -17,7 +17,7 @@ const calls=[];
 // a question's words, whether it went as text alone or as text and a picture of the page
 const said=c=>typeof c==='string'?c:c.filter(p=>p.type==='text').map(p=>p.text).join('\n');
 const sse=text=>text.split(/(?<= )/).map(piece=>`data: ${JSON.stringify({choices:[{delta:{content:piece}}]})}\n\n`).join('')+'data: [DONE]\n\n';
-await context.route(/\/nota\/chat$|api\.cerebras\.ai/,route=>{
+await context.route(/\/nota\/chat$|api\.deepseek\.com/,route=>{
   calls.push(JSON.parse(route.request().postData()||'{}'));
   route.fulfill({status:200,contentType:'text/event-stream',body:sse('It starts, checks x and prints it.')});
 });
@@ -26,7 +26,7 @@ try{
   await page.waitForFunction(()=>window.N?.ui?.importNoteFile&&window.NOTAS_DIAGRAM);
   await page.waitForFunction(()=>document.getElementById('preparing').classList.contains('done'),null,{timeout:30000});
   await page.evaluate(()=>{
-    N.tutorial?.finish(false);localStorage.setItem('notas.nota.key','csk-test-0123456789');
+    N.tutorial?.finish(false);localStorage.setItem('notas.nota.key','sk-test-0123456789');
     /* the background readers stay off: the labels are read by the stub */
     const S=N.core.S;S.settings.aiOn=false;N.ai.toggle();S.lines=[];S.strokes=[];N.text.render();
     const H=20,words={};
@@ -65,7 +65,7 @@ try{
   assert.equal(calls.length,1,'one question, one request');
   const sent=said(calls[0].messages[1].content),system=calls[0].messages[0].content;
   assert.match(system,/\[diagram\] and \[end of diagram\]/,'nota is told how drawings are described');
-  assert.equal(calls[0].model,'qwen-3.8-27b','a typed question with drawings near it uses the image-capable model');
+  assert.equal(calls[0].model,'deepseek-flash','a typed question with drawings near it uses the image-capable model');
   const picture=calls[0].messages[1].content.find(p=>p.type==='image_url');
   assert.ok(picture&&/^data:image\/jpeg;base64,/.test(picture.image_url.url),'the drawings go as a picture too');
   const size=await page.evaluate(url=>new Promise(r=>{const i=new Image();i.onload=()=>r([i.naturalWidth,i.naturalHeight]);i.src=url;}),picture.image_url.url);
@@ -102,7 +102,7 @@ try{
   assert.equal(calls.length,2,'asking about the circled drawing makes a request');
   const q=said(calls[1].messages[1].content);
   assert.match(q,/Question: the person circled this drawing on the page and asked: "what does this flowchart do\?"/,'the question is theirs, about the drawing');
-  assert.equal(calls[1].model,'qwen-3.8-27b');
+  assert.equal(calls[1].model,'deepseek-flash');
   const circled=calls[1].messages[1].content.find(p=>p.type==='image_url');
   const circledSize=await page.evaluate(url=>new Promise(r=>{const i=new Image();i.onload=()=>r([i.naturalWidth,i.naturalHeight]);i.src=url;}),circled.image_url.url);
   assert.ok(circledSize[1]<size[1],'the circled drawing is sent on its own, not the whole page: '+circledSize+' vs '+size);

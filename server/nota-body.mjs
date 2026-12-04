@@ -1,6 +1,6 @@
 // What the site's own key is spent on: nota's question, and nothing else a
 // caller might add. The body sent upstream is rebuilt from these fields
-// alone, so a forged request cannot raise the length (max_completion_tokens,
+// alone, so a forged request cannot raise the length (max_tokens,
 // n), add tools of its own, or send a conversation of its own size. Shared
 // by worker.js and scripts/serve.mjs.
 // nota may look up the notebook's other notes with two tools the page
@@ -9,17 +9,16 @@
 // caller sent, and the conversation may carry nota's calls of them and
 // their results, for TOOL_ROUNDS rounds of TOOL_CALLS calls at most.
 // The model reads pictures as well as text: a question may carry up to two
-// pictures of the page, as PNG or JPEG data URLs (the provider takes no
-// links, and its free trial no more than two pictures to a request).
-export const MODEL='qwen-3.8-27b';
-export const TEXT_MODEL='gpt-oss-120b';
-// The model thinks before it answers, and its thinking counts against this.
+// pictures of the page, as PNG or JPEG data URLs.
+export const UPSTREAM='https://api.deepseek.com/chat/completions';
+export const MODEL='deepseek-flash';
+// Open tabs can still send the model names from their cached app shell.
+const CLIENT_MODELS=new Set([MODEL,'qwen-3.8-27b','gpt-oss-120b']);
 export const MAX_TOKENS=2048;
 const MAX_IMAGES=2,MAX_IMAGE_CHARS=1500*1024;
 export const MAX_BODY=MAX_IMAGES*MAX_IMAGE_CHARS+256*1024;
 // What a picture is reckoned to cost against the site's daily allowance:
-// the provider does not say, and a page picture of at most 1280 pixels a
-// side comes to about this many tokens in 28-pixel patches.
+// a conservative site budget estimate for a notebook page image.
 export const IMAGE_TOKENS=2600;
 export const TOOLS=[
   {type:'function',function:{name:'list_notes',
@@ -34,7 +33,6 @@ export const TOOL_ROUNDS=3,TOOL_CALLS=4;
 const MAX_MESSAGES=2+TOOL_ROUNDS*(1+TOOL_CALLS),MAX_CHARS=64*1024,MAX_ARGS=2000;
 const CALL_ID=/^[\w.:-]{1,128}$/;
 const ROLES=new Set(['system','user','assistant','tool']);
-const EFFORTS=new Set(['none','low','medium','high']);
 const PICTURE=/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/;
 
 // a message's content as the provider takes it, or null when it is not one
@@ -56,7 +54,7 @@ function content(m,count){
 // the upstream body, or null when this is not a question nota would ask
 export function notaBody(json){
   if(!json||typeof json!=='object'||Array.isArray(json))return null;
-  if(![MODEL,TEXT_MODEL].includes(json.model)||json.stream!==true)return null;
+  if(!CLIENT_MODELS.has(json.model)||json.stream!==true)return null;
   const list=json.messages;
   if(!Array.isArray(list)||!list.length||list.length>MAX_MESSAGES)return null;
   const tools=Array.isArray(json.tools)&&json.tools.length>0;
@@ -92,11 +90,10 @@ export function notaBody(json){
     messages.push({role:m.role,content:c.content});
   }
   if(open.size)return null;
-  if((json.model===TEXT_MODEL&&images)||chars>MAX_CHARS||!['user','tool'].includes(messages[messages.length-1].role))return null;
-  const body={model:json.model,stream:true,messages,max_tokens:Math.max(1,Math.min(Math.floor(+json.max_tokens)||MAX_TOKENS,MAX_TOKENS))};
+  if(chars>MAX_CHARS||!['user','tool'].includes(messages[messages.length-1].role))return null;
+  const body={model:MODEL,stream:true,messages,max_tokens:Math.max(1,Math.min(Math.floor(+json.max_tokens)||MAX_TOKENS,MAX_TOKENS)),reasoning_effort:'none'};
   const t=+json.temperature;
   if(json.temperature!==undefined&&Number.isFinite(t))body.temperature=Math.max(0,Math.min(1.5,t));
-  if(EFFORTS.has(json.reasoning_effort))body.reasoning_effort=json.reasoning_effort;
   if(tools){body.tools=TOOLS;body.tool_choice=json.tool_choice==='none'?'none':'auto';}
   return body;
 }
