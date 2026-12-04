@@ -8,7 +8,7 @@
 // scripts/serve.mjs, so the tests run under the same policy.
 import {createHash} from 'node:crypto';
 
-export function cspFor(html){
+export function cspFor(html,frameAncestors="'none'"){
   const hashes=[];
   for(const m of html.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script>/gi)){
     if(/\ssrc\s*=/i.test(m[1]||''))continue;
@@ -26,7 +26,7 @@ export function cspFor(html){
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",
-    "frame-ancestors 'none'"
+    'frame-ancestors '+frameAncestors
   ].join('; ');
 }
 // for the workers and everything else served beside the page: no inline

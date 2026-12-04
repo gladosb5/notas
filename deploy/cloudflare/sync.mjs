@@ -68,11 +68,11 @@ const noCache=['/app-install.js','/app-install.css','/','/notas.html','/sw.js','
 const onnx=[...wanted].filter(f=>f.endsWith('.onnx')).map(f=>'/'+f);
 // The policy is per path, never under /*: two matching rules would send two
 // policies, and a browser enforces both.
-const pageCsp=cspFor(await readFile(path.join(root,'notas.html'),'utf8'));
+const pageCsp=cspFor(await readFile(path.join(root,'notas.html'),'utf8'),"'self' https://askaitutor.vercel.app");
 const headers=[
   '/*','  Cross-Origin-Opener-Policy: same-origin','  Cross-Origin-Embedder-Policy: require-corp','  X-Content-Type-Options: nosniff',
   '  Referrer-Policy: no-referrer',
-  ...['/','/notas.html'].flatMap(p=>[p,'  Content-Security-Policy: '+pageCsp,'  X-Frame-Options: DENY']),
+  ...['/','/notas.html'].flatMap(p=>[p,'  Content-Security-Policy: '+pageCsp,'']),
   ...['/ink-worker.js','/text-worker.js','/bg-worker.js','/sw.js','/assets/pdf/qpdf/worker.js'].flatMap(p=>[p,'  Content-Security-Policy: '+ASSET_CSP]),
   ...noCache.flatMap(p=>[p,'  Cache-Control: no-cache']),
   ...MODEL_DIRS.filter(d=>d!=='assets/bg').flatMap(d=>['/'+d+'/*','  Cache-Control: public, max-age=31536000, immutable']),
